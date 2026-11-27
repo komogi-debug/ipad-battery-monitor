@@ -1,157 +1,97 @@
-# iPad 電量監控站
+# 龍潭國小 iPad 電量監控站
 
-每 15 分鐘自動從 Jamf Pro 讀取全校 iPad 電量，找出可能「充電線沒插好或壞掉」的平板。不用每天登入 Jamf，打開網頁就知道今天要去檢查哪幾台。
+桃園市龍潭區龍潭國民小學資訊組使用的全校 iPad 電量自動監控系統。每 15 分鐘自動從 Jamf Pro 讀取全校 iPad 電量，標示出可能「充電線沒插好或壞掉」的平板，打開網頁即可確認巡車清單。
 
-- 石門國小的正式網站：https://cagoooo.github.io/ipad-battery-monitor/
-- 開源授權：MIT（可以自由使用、修改、分享，請保留 `LICENSE` 裡的原作者標示）
-- 不用架主機、不用付費：GitHub Actions 抓資料，GitHub Pages 放網頁，Google Apps Script 當鬧鐘
+- 龍潭國小正式網站：https://komogi-debug.github.io/ipad-battery-monitor/
+- 改編自石門國小阿凱老師開源專案：https://github.com/cagoooo/ipad-battery-monitor
+- 開源授權：MIT（保留 [`LICENSE`](LICENSE) 原作者標示）
+- 零主機、零費用：GitHub Actions 抓資料，GitHub Pages 放網頁，Google Apps Script 當鬧鐘
 
-## 它會做什麼
+## 龍潭國小充電車配置
 
-1. **每 15 分鐘**登入 Jamf，讀全校平板的電量與回報時間。
-2. **每小時**請所有平板立刻回報一次電量（選用，開機又連上 Wi-Fi 的平板幾分鐘內就會更新）。
-3. 依下表標出有問題的平板，整理成「今天要去檢查的平板」清單和「充電車總覽」。
-4. 有新問題時推播到 Google Chat 聊天室（選用）。
+命名規則為 `LTES-車號-格號`（例如 `LTES-01-01` 代表第一車 01 號），設定於 [`config.json`](config.json)：
 
-| 標記 | 條件（數字都可以在 `config.json` 改） |
+| 充電車 | Jamf 前綴代號 | 目前台數 | 備註 |
+|---|---|---|---|
+| 第一車 | `LTES-01` | 31 台 | `LTES-01-01` ～ `LTES-01-31` |
+| 第二車 | `LTES-02` | 31 台 | `LTES-02-01` ～ `LTES-02-31` |
+| 第三車 | `LTES-03` | 31 台 | `LTES-03-01` ～ `LTES-03-31` |
+| 第四車 | `LTES-04` | 31 台 | `LTES-04-01` ～ `LTES-04-31` |
+| 第五車 | `LTES-05` | 31 台 | 原 15 號報廢，由 `LTES-09-30` 遞補（系統自動對應至第五車 15 號） |
+| 第六車 | `LTES-06` | 31 台 | `LTES-06-01` ～ `LTES-06-31` |
+| 第七車 | `LTES-07` | 32 台 | `LTES-07-01` ～ `LTES-07-32` |
+| 第八車 | `LTES-08` | 32 台 | `LTES-08-01` ～ `LTES-08-32` |
+| 第九車 | `LTES-09` | 29 台 | `LTES-09-01` ～ `LTES-09-29`（原 30 號移至第五車 15 號） |
+
+> **調度覆寫規則（`overrides`）**：`config.json` 已設定將 `LTES-09-30` 自動顯示在**第五車 15 號**並加上調度備註。
+> - 若原報廢機 `LTES-05-15` 尚未從 Jamf 移除，第五車會暫時看到兩格 15 號（舊機顯示「很久沒回報」），從 Jamf 移除報廢機即可。
+> - 若未來在 Jamf 將遞補機直接改名為 `LTES-05-15`，系統仍會自動正確歸類在第五車 15 號。
+> - 日後如有其他報廢遞補或跨車調度，直接修改 `config.json` 的 `overrides` 即可。
+
+## 功能一覽
+
+1. **每 15 分鐘**自動從 Jamf 讀取全校平板電量與回報時間。
+2. **每小時**可選用自動請平板回報最新電量。
+3. 依門檻標出異常平板，提供「今天要去檢查的平板」清單、「充電車格子圖」與 A4 **列印巡車單**（`Ctrl+P`）。
+4. 支援 Google Chat 聊天室異常推播（選用）。
+
+| 標記 | 預設條件（可在 `config.json` 調整） |
 |---|---|
 | 電量危險 | 低於 20% |
 | 電量偏低 | 20–49% |
-| 半夜沒充飽 | 學生車平板在 0:00–7:30 回報時不到 80%，而且之後沒有回升到 80% |
-| 連續低電量 | 最新一次回報和「至少 2 小時前」的那次回報都低於 50%，而且沒有回升 |
-| 很久沒回報 | 超過 72 小時沒有回報電量（畫面上的電量是舊的） |
+| 半夜沒充飽 | 學生車平板在 0:00–7:30 回報時不到 80%，且之後未回升到 80% |
+| 連續低電量 | 最新回報與至少 2 小時前的回報皆低於 50% 且未回升 |
+| 很久沒回報 | 超過 72 小時未回報電量 |
 
-## 列印巡車單
+## 上線設定步驟
 
-網頁右上角按「🖨️ 列印巡車單」（或直接按 Ctrl+P），會印出 A4 的巡車單：第一頁是今天要檢查的平板清單，附「換線後會充、換一格會充、平板充電孔」勾選欄；後面是每一台充電車的格子圖。要檢查的格子是粗框加 □，很久沒回報的是虛線框，每格也用一個字標出問題（危、低、夜、續、久），黑白印表機也看得懂。
+### 步驟 1：建立 GitHub 專案並上傳程式碼
 
-## 分享卡片與新版本通知
+在 `komogi-debug` 帳號下建立公開專案（建議名稱 `ipad-battery-monitor`），將本資料夾內的檔案推送至 `main` 分支。
 
-- **分享到 LINE、Facebook**：網頁已設定好分享卡片（`site/og.png`，1200×630）。部署時程式會自動把卡片網址換成你自己專案的網址。圖上有石門國小的字樣，別校可以換成自己的圖，檔名維持 `og.png`、尺寸 1200×630。
-- **新版本通知**：網頁有 Service Worker，斷線時也能打開上次的畫面。改了網頁程式要發布新版時，下面 5 個地方的版本號要一起改（例：`1.3.0` → `1.3.1`）：`site/version.json`、`site/sw.js` 的 `VERSION`、`site/app.js` 的 `APP_VERSION`、`site/index.html` 的 `?v=` 和頁尾版本號。老師開著網頁時，最晚 5 分鐘內會跳出「有新版本」提示，按「立即更新」就會載入新版。電量資料不受影響，一直都是即時抓的。
+### 步驟 2：設定 GitHub Secrets 與 Variables
 
-## 檔案說明
+進入專案的 **Settings → Secrets and variables → Actions**：
 
-| 檔案 | 用途 |
+**Secrets 分頁**：
+
+| 名稱 | 填寫內容 |
 |---|---|
-| `config.json` | **學校名稱、分車規則、判斷門檻。別校只要改這個檔** |
-| `scripts/fetch_jamf.py` | 從 Jamf 抓資料、判斷問題、推播（只用 Python 標準函式庫） |
-| `.github/workflows/monitor.yml` | GitHub 自動流程：抓資料 → 發布網頁 |
-| `site/` | 網頁（純 HTML／CSS／JS，讀 `data.json`） |
-| `gas/Code.gs` | Apps Script 鬧鐘：每 15 分鐘叫 GitHub 跑一次（GitHub 內建排程常延遲好幾小時，只當備援） |
+| `JAMF_URL` | Jamf 網址，例如 `https://xxxx.jamfcloud.com`（結尾不要加 `/`） |
+| `JAMF_CLIENT_ID` / `JAMF_CLIENT_SECRET` | 建議：Jamf 唯讀 API 用戶端 ID 與密碼（優先使用） |
+| `JAMF_USER` / `JAMF_PASSWORD` | 無 API 用戶端時填學校 Jamf 管理帳密 |
+| `GCHAT_WEBHOOK` | 選填：Google Chat 聊天室 Webhook 網址 |
 
----
+**Variables 分頁（選用）**：
 
-## 給其他學校：改成自己的版本
-
-大約需要 30～60 分鐘。需要：一個 GitHub 帳號、Jamf Pro 管理權限、（選用）一個 Google 帳號。
-
-### ⚠️ 開始前先確認：平板名稱不能有學生姓名
-
-GitHub 免費帳號的網頁一定是**公開的**，知道網址的人都看得到（已設定不讓搜尋引擎收錄）。網頁會顯示 Jamf 裡的**裝置名稱**和**使用者名稱**。
-
-- ✅ 可以：`SMES-STU3-12`、`STU3-12`、`英語車-05`
-- ❌ 不行：`王小明的 iPad`、使用者欄位填學生姓名或學號
-
-如果你們學校的平板是用學生姓名命名，請先在 Jamf 改成編號再使用。
-
-### 步驟 1：複製這個專案
-
-到 https://github.com/cagoooo/ipad-battery-monitor 按右上角綠色的 **Use this template → Create a new repository**，名稱例如 `ipad-battery-monitor`，選 **Public**。
-
-> 用 Fork 也可以，但 Fork 出來的專案預設會關掉自動流程，要到 **Actions** 分頁按「I understand my workflows, go ahead and enable them」。
-
-### 步驟 2：在 Jamf 建立唯讀的 API 帳號（建議）
-
-不建議直接用管理員帳密。到 Jamf Pro **設定 → 系統 → API 角色與用戶端**：
-
-1. **API 角色**：新增一個角色，權限勾「讀取行動裝置」（Read Mobile Devices）。如果要用「每小時請平板回報」，再勾「傳送行動裝置清查要求」之類的權限（名稱以你的 Jamf 畫面為準，可以搜尋 Inventory）。
-2. **API 用戶端**：新增用戶端，套用上面的角色、啟用，按「產生用戶端密碼」，記下 **用戶端 ID** 和 **用戶端密碼**（密碼只會出現一次）。
-
-> **設定裡找不到「API 角色與用戶端」？** 由教育部／教育局統一建置的學校 Jamf，學校拿到的管理帳號通常看不到這個設定，也不能新增帳號（石門實際檢查確認）。這時有兩條路：
-> 1. 先用學校的管理帳號密碼（填 `JAMF_USER`／`JAMF_PASSWORD`），石門目前就是這樣用，帳密只存在 GitHub Secrets。
-> 2. 請教育局的 Jamf 管理者幫學校建一個 API 用戶端，權限只給「讀取行動裝置」和「傳送清查要求」，拿到後填 `JAMF_CLIENT_ID`／`JAMF_CLIENT_SECRET`。
->
-> 兩種都設定時，程式先用 API 用戶端；用戶端失敗會自動改用帳號密碼，執行紀錄會寫出這次用哪一種登入。用戶端方式程式已支援，但石門還沒實際用過。
-
-### 步驟 3：把帳密放進 GitHub 保險箱
-
-到你的專案 **Settings → Secrets and variables → Actions**：
-
-**Secrets 分頁**（機密，放進去後沒有人看得到內容）：
-
-| 名稱 | 填什麼 |
+| 名稱 | 填寫內容 |
 |---|---|
-| `JAMF_URL` | 你們的 Jamf 網址，例如 `https://xxxx.jamfcloud.com`（結尾不要加 `/`） |
-| `JAMF_CLIENT_ID` / `JAMF_CLIENT_SECRET` | 步驟 2 的用戶端 ID 和密碼（有設定就優先使用） |
-| `JAMF_USER` / `JAMF_PASSWORD` | 沒有用戶端時才填帳號密碼 |
-| `GCHAT_WEBHOOK` | 選填：Google Chat 聊天室的 Webhook 網址（步驟 7） |
+| `JAMF_SEND_UPDATE_INVENTORY` | 填 `1` 可定期請平板主動回報最新電量 |
+| `JAMF_UPDATE_INTERVAL_MIN` | 回報指令間隔分鐘數，預設 `60` |
 
-**Variables 分頁**（一般設定，選用）：
+### 步驟 3：啟用 GitHub Pages 並執行第一次抓取
 
-| 名稱 | 填什麼 |
-|---|---|
-| `JAMF_SEND_UPDATE_INVENTORY` | 填 `1` 就會每隔一段時間請所有平板立刻回報電量 |
-| `JAMF_UPDATE_INTERVAL_MIN` | 多久請一次，預設 `60`（分鐘） |
+1. 到 **Settings → Pages**，將 **Source** 設為 **GitHub Actions**。
+2. 到 **Actions** 分頁 → 選擇「**iPad 電量監控（每 15 分鐘）**」→ 按 **Run workflow**。
+3. 執行完成出現綠色勾勾後，即可開啟：https://komogi-debug.github.io/ipad-battery-monitor/
 
-### 步驟 4：改 `config.json`
+### 步驟 4（建議）：設定 Google Apps Script 每 15 分鐘定時觸發
 
-在 GitHub 網頁上點 `config.json` → 右上角鉛筆圖示編輯：
+GitHub 內建 cron 排程偶爾延遲，建議設定 Google Apps Script 鬧鐘：
 
-- `school`：學校簡稱、全名、處室，會顯示在網頁標題和頁尾。
-- `carts`：分車規則。`prefix` 是 Jamf 使用者名稱或裝置名稱裡的代號，`label` 是網頁上顯示的車名。
-  - 代號要在名稱開頭，或前後有 `-`、`_`，例如 `STU3-12`、`SMES-STU3-12` 都會分到 `STU3`。
-  - 名稱最後一段數字會當成車上的格號（`STU3-12` 就是 12 號）。
-  - `kind` 填 `student` 會列入待檢查清單和推播；填 `teacher` 只顯示、不推播。
-  - 對不到任何代號的平板會歸到「其他」。
-- `thresholds`、`night`：判斷門檻和半夜的時間範圍，不確定就先不要改。
-
-改完按 **Commit changes**。
-
-### 步驟 5：開啟網頁發布
-
-到 **Settings → Pages**，**Source** 選 **GitHub Actions**。
-
-### 步驟 6：第一次執行
-
-到 **Actions** 分頁 → 左邊選「iPad 電量監控（每 15 分鐘）」→ **Run workflow**。大約 1 分鐘後變綠色勾勾，網頁就在：
-
-```
-https://你的GitHub帳號.github.io/你的專案名稱/
-```
-
-變紅色叉叉的話，點進去看是哪一步失敗。最常見的是 Jamf 網址、帳密打錯，或步驟 5 沒開。
-
-### 步驟 7（選用）：Google Chat 推播
-
-在 Google Chat 建一個聊天室 → 聊天室名稱旁的選單 → **應用程式與整合 → Webhook** → 新增，複製網址，存成步驟 3 的 `GCHAT_WEBHOOK`。之後學生機有新問題（電量危險、半夜沒充飽、連續低電量）就會推播。同一台平板只有出現新的問題標記才會再通知（例如從「電量危險」多了「半夜沒充飽」），問題解除後又出現也會再通知，不會因為平板每小時回報就重複推播。「半夜沒充飽」每晚各算一次：前一晚通知過、隔天半夜還是沒充飽，會再提醒一次。
-
-### 步驟 8（建議）：用 Google 鬧鐘取代 GitHub 排程
-
-GitHub 內建的定時執行常常晚好幾個小時才跑，所以石門改用 Google Apps Script 當鬧鐘：
-
-1. **建 GitHub 金鑰**：GitHub 右上角頭像 → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**
-   - Repository access：**Only select repositories**，只選這個專案
-   - Permissions：**Actions** 設 **Read and write**，其他都不用
-   - 複製產生的金鑰（`github_pat_` 開頭）
-2. **建 Apps Script**：到 https://script.google.com 新增專案，把 `gas/Code.gs` 的內容貼進去，把第一行的 `REPO` 改成「你的帳號/你的專案名稱」。
-3. **存金鑰**：左邊齒輪「專案設定」→ 最下面「指令碼屬性」→ 新增屬性，名稱 `GITHUB_TOKEN`，值貼上金鑰。
-4. **啟動**：回到編輯器，上方函式選 `setup` → 執行 → 照畫面按「審查權限 → 允許」。
-
-之後每 15 分鐘會自動觸發。如果金鑰過期，Google 會寄「啟動失敗 HTTP 401」的通知信，到 GitHub 換一把新金鑰、更新指令碼屬性就好。
-
----
+1. 至 GitHub 頭像 → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**：
+   - Repository access：**Only select repositories** → 選擇 `ipad-battery-monitor`
+   - Permissions：**Actions** 設為 **Read and write**
+2. 到 https://script.google.com 新增專案，貼上 [`gas/Code.gs`](gas/Code.gs) 內容（已預先設為 `komogi-debug/ipad-battery-monitor`）。
+3. 左側齒輪「專案設定」→「指令碼屬性」→ 新增 `GITHUB_TOKEN`，值貼上剛產生的金鑰。
+4. 回到編輯器，上方函式選 `setup` → 執行並授權完成。
 
 ## 隱私與安全
 
-- 帳密只放在 GitHub Secrets 和 Apps Script 指令碼屬性，程式碼裡沒有任何密碼。
-- 網頁只顯示裝置名稱、使用者名稱、機型、電量和回報時間，不顯示序號、網路位址、UDID。
-- 電量紀錄只保留 14 天。
+- 帳密只存於 GitHub Secrets 與 Apps Script 指令碼屬性，程式碼中不含任何機密。
+- 頁面只顯示裝置名稱、使用者名稱、機型、電量與回報時間，不顯示序號、IP、UDID。
+- 電量歷史紀錄只保留 14 天。
 
-## 授權
+## 授權與致謝
 
-MIT License，詳見 [`LICENSE`](LICENSE)。歡迎各校改成自己的版本，也歡迎回饋改進建議。
-
----
-
-Made with ❤️ by [阿凱老師](https://cagoooo.github.io/Akai/)・桃園市龍潭區石門國民小學
+本專案以 MIT License 釋出（詳見 [`LICENSE`](LICENSE)），感謝桃園市龍潭區石門國民小學 [阿凱老師](https://cagoooo.github.io/Akai/) 製作並開源原版系統。
