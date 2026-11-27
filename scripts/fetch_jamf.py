@@ -33,7 +33,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def load_config(path=None):
     """讀 config.json（學校名稱、分車、門檻），並設定下面會用到的全域值。"""
-    global CFG, TPE, LOW, CRITICAL, NIGHT_FULL, STALE_HOURS, HISTORY_DAYS, NIGHT_START, NIGHT_END, CARTS, OTHER
+    global CFG, TPE, LOW, CRITICAL, NIGHT_FULL, STALE_HOURS, HISTORY_DAYS, NIGHT_START, NIGHT_END, CARTS, OVERRIDES, OTHER
     CFG = json.load(open(path or os.path.join(ROOT, "config.json"), encoding="utf-8"))
     th = CFG.get("thresholds", {})
     LOW = th.get("low", 50)                  # 低於這個百分比 → 需要追蹤
@@ -45,8 +45,9 @@ def load_config(path=None):
     hm = lambda s: tuple(int(x) for x in s.split(":"))
     NIGHT_START = hm(CFG.get("night", {}).get("start", "00:00"))
     NIGHT_END = hm(CFG.get("night", {}).get("end", "07:30"))
-    # 依 Jamf 使用者名稱（或裝置名稱）裡的代號分車
+    # 依 Jamf 裝置名稱或使用者名稱裡的代號分車
     CARTS = [(c["prefix"].upper(), c["label"], c.get("kind", "student")) for c in CFG.get("carts", [])]
+    OVERRIDES = {k.strip().upper(): v for k, v in CFG.get("overrides", {}).items()}
     OTHER = CFG.get("otherLabel", "其他")
     return CFG
 
@@ -135,12 +136,26 @@ def iso(t):
 
 
 def classify(username: str, name: str):
-    key = (username or name or "").upper()
-    for prefix, label, kind in CARTS:
-        if re.search(rf"(^|[-_]){prefix}[-_]", key) or key.startswith(prefix + "-"):
-            m = re.search(r"-(\d+)\s*$", key)
-            return prefix, label, kind, (int(m.group(1)) if m else None)
-    return "OTHER", OTHER, "other", None
+    candidates = [s.strip().upper() for s in (name, username) if s and s.strip()]
+    cart_by_prefix = {p: (p, l, k) for p, l, k in CARTS}
+
+    # 先檢查 overrides（例如報廢遞補：LTES-09-30 → 第五車 15 號）
+    for key in candidates:
+        ov = OVERRIDES.get(key)
+        if ov:
+            target = (ov.get("cart") or "").strip().upper()
+            if target in cart_by_prefix:
+                p, l, k = cart_by_prefix[target]
+                return p, l, k, ov.get("slot"), ov.get("note") or ""
+
+    # 依序比對裝置名稱與使用者名稱
+    for key in candidates:
+        for prefix, label, kind in CARTS:
+            esc = re.escape(prefix)
+            if re.search(rf"(^|[-_]){esc}[-_]", key) or key.startswith(prefix + "-") or key.startswith(prefix + "_"):
+                m = re.search(r"[-_](\d+)\s*$", key)
+                return prefix, label, kind, (int(m.group(1)) if m else None), ""
+    return "OTHER", OTHER, "other", None, ""
 
 
 def is_night(t: dt.datetime):
@@ -167,7 +182,7 @@ def build(devs, prev, now):
         did = str(x.get("mobileDeviceId"))
         name = g.get("displayName") or ""
         user = ul.get("username") or ""
-        cart, cart_label, kind, slot = classify(user, name)
+        cart, cart_label, kind, slot, note = classify(user, name)
         bat = h.get("batteryLevel")
         rep = parse_time(g.get("lastInventoryUpdateDate"))
         contact = parse_time(g.get("lastContactDate"))
@@ -212,7 +227,7 @@ def build(devs, prev, now):
 
         out.append({
             "id": did, "name": name, "user": user, "cart": cart, "cartLabel": cart_label,
-            "kind": kind, "slot": slot, "model": h.get("model") or "", "battery": bat,
+            "kind": kind, "slot": slot, "note": note, "model": h.get("model") or "", "battery": bat,
             "reportedAt": iso(rep), "contactAt": iso(contact), "trend": trend,
             "flags": flags, "nightOf": night_of, "history": hist,
         })
