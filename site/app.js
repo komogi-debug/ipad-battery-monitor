@@ -118,7 +118,7 @@
         ${batt(d)}
         <button class="open" data-id="${d.id}" type="button">
           <div class="where">${esc(where(d))}</div>
-          <div class="meta">${esc(d.name)}・${ago(d.reportedAt)}回報${d.trend != null && d.trend !== 0 ? `・比上次${d.trend > 0 ? '多' : '少'} ${Math.abs(d.trend)}%` : ''}</div>
+          <div class="meta">${esc(d.name)}${d.note ? `（${esc(d.note)}）` : ''}・${ago(d.reportedAt)}回報${d.trend != null && d.trend !== 0 ? `・比上次${d.trend > 0 ? '多' : '少'} ${Math.abs(d.trend)}%` : ''}</div>
           <div class="tags">${tags(d)}</div>
         </button>
         <label class="done-box"><input type="checkbox" data-done="${d.id}" ${isDone(d) ? 'checked' : ''}>已檢查</label>
@@ -187,6 +187,7 @@
       <dl>
         <dt>目前電量</dt><dd>${batt(d)}</dd>
         <dt>裝置名稱</dt><dd>${esc(d.name)}</dd>
+        ${d.note ? `<dt>調度備註</dt><dd>${esc(d.note)}</dd>` : ''}
         <dt>Jamf 使用者</dt><dd>${esc(d.user || '—')}</dd>
         <dt>機型</dt><dd>${esc(d.model)}</dd>
         <dt>電量回報時間</dt><dd>${when(d.reportedAt)}（${ago(d.reportedAt)}）</dd>
@@ -257,7 +258,7 @@
       <td class="ps-where">${esc(d.cartLabel)}<b>${slotNo(d)} 號</b></td>
       <td class="ps-num">${d.battery ?? '?'}%</td>
       <td>${d.flags.filter((f) => FLAG[f] && f !== 'stale').map((f) => FLAG[f].t).join('、')}</td>
-      <td class="ps-small">${esc(d.name)}<br>${when(d.reportedAt)} 回報</td>
+      <td class="ps-small">${esc(d.name)}${d.note ? `<br>${esc(d.note)}` : ''}<br>${when(d.reportedAt)} 回報</td>
       <td class="ps-checks">□ 換線後會充　□ 換一格會充<br>□ 平板充電孔　□ 其他：＿＿＿＿</td></tr>`).join('');
     const carts = cartGroups().map(([label, list]) => {
       const bad = list.filter(isProblem).length;
